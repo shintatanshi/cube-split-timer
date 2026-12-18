@@ -25,6 +25,7 @@ import {
   enterLandscapeFullscreen,
   exitLandscapeFullscreen,
 } from "../lib/landscapeFullscreen";
+import { createRenderOnDemand, type RenderOnDemandController } from "../lib/renderOnDemand";
 import { getMoveDescriptor, invertAlgorithm, parseAlgorithm } from "../learn/moveNotation";
 import type { MoveAxis, MoveDescriptor } from "../learn/moveNotation";
 import { getLearningCasesByCategory } from "../learn/learningData";
@@ -166,9 +167,8 @@ interface SceneState {
   camera: THREE.PerspectiveCamera;
   cubeGroup: THREE.Group;
   cubies: Cubie[];
-  frameId: number;
+  renderController: RenderOnDemandController;
   resizeObserver: ResizeObserver;
-  animationStart: number;
   cubeScale: AnalyzerCubeScale;
   pairHighlightSignature: string | null;
 }
@@ -2044,6 +2044,7 @@ export default function AnalyzerPage({
     isAnimatingRef.current = false;
     state.cubies = createSolvedCubies(state.cubeGroup, faceColorMap);
     markSceneCubiesChanged(state);
+    state.renderController.requestRender();
   }, [faceColorMap]);
 
   const applyStartStateInstant = useCallback(() => {
@@ -2057,6 +2058,7 @@ export default function AnalyzerPage({
     isAnimatingRef.current = false;
     state.cubies = createCubiesFromCubeState(state.cubeGroup, activeStartState);
     markSceneCubiesChanged(state);
+    state.renderController.requestRender();
     return true;
   }, [activeStartState]);
 
@@ -2068,6 +2070,7 @@ export default function AnalyzerPage({
     }
 
     resetViewRotation(state.cubeGroup);
+    state.renderController.requestRender();
   }, []);
 
   const resetCubeToPlaybackStart = useCallback(
@@ -2091,6 +2094,7 @@ export default function AnalyzerPage({
         state.cubies,
         parsedPlaybackScramble.moves,
       );
+      state.renderController.requestRender();
     },
     [applyStartStateInstant, parsedPlaybackScramble.moves, playbackMode, resetCubeState],
   );
@@ -2129,6 +2133,7 @@ export default function AnalyzerPage({
         const speed = isRecordingMode ? RECORDING_ANALYZER_SPEED : animationSpeed;
         const ratio = Math.min(1, (now - start) / (TURN_DURATION_MS / speed));
         pivot.rotation[descriptor.axis] = descriptor.angle * easeInOut(ratio);
+        state.renderController.requestRender();
 
         if (ratio < 1) {
           requestAnimationFrame(turn);
@@ -2144,6 +2149,7 @@ export default function AnalyzerPage({
     if (animationRun !== animationRunRef.current) {
       if (pivot.parent) {
         state.cubeGroup.remove(pivot);
+        state.renderController.requestRender();
       }
       isAnimatingRef.current = false;
       return false;
@@ -2167,6 +2173,7 @@ export default function AnalyzerPage({
 
     state.cubeGroup.remove(pivot);
     isAnimatingRef.current = false;
+    state.renderController.requestRender();
     return true;
   }, [animationSpeed, isRecordingMode]);
 
@@ -2311,15 +2318,31 @@ export default function AnalyzerPage({
     fillLight.position.set(-5, 2, 4);
     scene.add(fillLight);
 
+    const renderController = createRenderOnDemand({
+      draw: (_now, floatY) => {
+        cubeGroup.position.y = floatY;
+        syncPieceHighlights(
+          state,
+          currentPieceHighlightTargetsRef.current,
+          isF2lPairHighlightEnabledRef.current,
+        );
+        renderer.render(scene, camera);
+      },
+      floatPeriodMs: 980,
+      floatAmplitude: 0.03,
+    });
+
     const state: SceneState = {
       renderer,
       scene,
       camera,
       cubeGroup,
       cubies: createSolvedCubies(cubeGroup, faceColorMap),
-      frameId: 0,
-      resizeObserver: new ResizeObserver(() => resizeRenderer(state, canvas)),
-      animationStart: performance.now(),
+      renderController,
+      resizeObserver: new ResizeObserver(() => {
+        resizeRenderer(state, canvas);
+        state.renderController.requestRender();
+      }),
       cubeScale,
       pairHighlightSignature: null,
     };
@@ -2328,23 +2351,10 @@ export default function AnalyzerPage({
     setSceneReadyId((id) => id + 1);
     resizeRenderer(state, canvas);
     state.resizeObserver.observe(canvas);
-
-    const render = (now: number) => {
-      const elapsed = now - state.animationStart;
-      state.cubeGroup.position.y = Math.sin(elapsed / 980) * 0.03;
-      syncPieceHighlights(
-        state,
-        currentPieceHighlightTargetsRef.current,
-        isF2lPairHighlightEnabledRef.current,
-      );
-      state.renderer.render(state.scene, state.camera);
-      state.frameId = requestAnimationFrame(render);
-    };
-
-    state.frameId = requestAnimationFrame(render);
+    renderController.requestRender();
 
     return () => {
-      window.cancelAnimationFrame(state.frameId);
+      renderController.dispose();
       state.resizeObserver.disconnect();
       disposeObject(state.scene);
       renderer.dispose();
@@ -2380,6 +2390,7 @@ export default function AnalyzerPage({
       restoredState.cubies,
       activeMoves.slice(0, restoredIndex),
     );
+    restoredState.renderController.requestRender();
     lastRestoredSceneIdRef.current = sceneReadyId;
     setCurrentIndex(restoredIndex);
     setIsPlaying(false);
@@ -2464,6 +2475,7 @@ export default function AnalyzerPage({
 
     state.cubeScale = cubeScale;
     resizeRenderer(state, canvas);
+    state.renderController.requestRender();
   }, [cubeScale, isRecordingMode]);
 
   useEffect(() => {
@@ -2836,6 +2848,7 @@ export default function AnalyzerPage({
       state.cubies = createSolvedCubies(state.cubeGroup, DEFAULT_FACE_COLOR_MAP);
       markSceneCubiesChanged(state);
       resetViewRotation(state.cubeGroup);
+      state.renderController.requestRender();
     }
   };
 
@@ -2953,6 +2966,7 @@ export default function AnalyzerPage({
       -1.2,
       Math.min(0.8, dragState.startRotationX + deltaY * 0.008),
     );
+    state.renderController.requestRender();
   };
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -3135,6 +3149,7 @@ export default function AnalyzerPage({
 
     if (state) {
       syncPieceHighlights(state, currentPieceHighlightTargets, isF2lPairHighlightEnabled);
+      state.renderController.requestRender();
     }
   }, [currentPieceHighlightTargets, isF2lPairHighlightEnabled]);
 
@@ -3381,6 +3396,7 @@ export default function AnalyzerPage({
 
         if (state) {
           applyViewpointMovesInstant(state.cubeGroup, state.cubies, baseMoves);
+          state.renderController.requestRender();
         }
 
         setCurrentIndex(0);
@@ -3425,6 +3441,7 @@ export default function AnalyzerPage({
             applyMoveInstant(state.cubeGroup, state.cubies, move);
           }
         });
+        sceneStateRef.current?.renderController.requestRender();
         setCurrentIndex(solution.moves.length);
         // The F2L section lives on its own route page and is hidden on /analyzer/cross,
         // so scrolling alone did nothing; switch to the F2L page first.
@@ -3656,6 +3673,7 @@ export default function AnalyzerPage({
             applyMoveInstant(state.cubeGroup, state.cubies, move);
           }
         });
+        sceneStateRef.current?.renderController.requestRender();
         setCurrentIndex(selectedCrossSolution.moves.length);
       }
     }, 0);

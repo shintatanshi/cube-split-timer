@@ -10,6 +10,7 @@ import {
   type AnimationSpeed,
 } from "../lib/cubeVisuals";
 import { playRandomCubeTurnSound } from "../lib/turnSounds";
+import { createRenderOnDemand, type RenderOnDemandController } from "../lib/renderOnDemand";
 import { getMoveDescriptor, parseAlgorithm } from "../learn/moveNotation";
 import type { MoveAxis } from "../learn/moveNotation";
 
@@ -31,9 +32,8 @@ interface SceneState {
   camera: THREE.PerspectiveCamera;
   cubeGroup: THREE.Group;
   cubies: Cubie[];
-  frameId: number;
+  renderController: RenderOnDemandController;
   resizeObserver: ResizeObserver;
-  animationStart: number;
 }
 
 interface DragState {
@@ -299,6 +299,7 @@ export default function ScramblePreviewPage({
     animationRunRef.current += 1;
     isAnimatingRef.current = false;
     state.cubies = createSolvedCubies(state.cubeGroup);
+    state.renderController.requestRender();
   }, []);
 
   const applyMovesInstant = useCallback((moves: string[]) => {
@@ -310,6 +311,7 @@ export default function ScramblePreviewPage({
 
     resetCubeState();
     moves.forEach((move) => applyMoveTransform(state.cubeGroup, state.cubies, move));
+    state.renderController.requestRender();
   }, [resetCubeState]);
 
   const animateMove = useCallback(async (move: string, reverse = false) => {
@@ -342,6 +344,7 @@ export default function ScramblePreviewPage({
 
         const ratio = Math.min(1, (now - start) / (TURN_DURATION_MS / speed));
         pivot.rotation[descriptor.axis] = descriptor.angle * easeInOut(ratio);
+        state.renderController.requestRender();
 
         if (ratio < 1) {
           requestAnimationFrame(turn);
@@ -357,6 +360,7 @@ export default function ScramblePreviewPage({
     if (animationRun !== animationRunRef.current) {
       if (pivot.parent) {
         state.cubeGroup.remove(pivot);
+        state.renderController.requestRender();
       }
       isAnimatingRef.current = false;
       return false;
@@ -380,6 +384,7 @@ export default function ScramblePreviewPage({
 
     state.cubeGroup.remove(pivot);
     isAnimatingRef.current = false;
+    state.renderController.requestRender();
     return true;
   }, [speed]);
 
@@ -407,32 +412,35 @@ export default function ScramblePreviewPage({
     fillLight.position.set(-5, 2, 4);
     scene.add(fillLight);
 
+    const renderController = createRenderOnDemand({
+      draw: (_now, floatY) => {
+        cubeGroup.position.y = floatY;
+        renderer.render(scene, camera);
+      },
+      floatPeriodMs: 980,
+      floatAmplitude: 0.03,
+    });
+
     const state: SceneState = {
       renderer,
       scene,
       camera,
       cubeGroup,
       cubies: createSolvedCubies(cubeGroup),
-      frameId: 0,
-      resizeObserver: new ResizeObserver(() => fitCubeToCanvas(state, canvas)),
-      animationStart: performance.now(),
+      renderController,
+      resizeObserver: new ResizeObserver(() => {
+        fitCubeToCanvas(state, canvas);
+        state.renderController.requestRender();
+      }),
     };
 
     sceneStateRef.current = state;
     fitCubeToCanvas(state, canvas);
     state.resizeObserver.observe(canvas);
-
-    const render = (now: number) => {
-      const elapsed = now - state.animationStart;
-      state.cubeGroup.position.y = Math.sin(elapsed / 980) * 0.03;
-      state.renderer.render(state.scene, state.camera);
-      state.frameId = requestAnimationFrame(render);
-    };
-
-    state.frameId = requestAnimationFrame(render);
+    renderController.requestRender();
 
     return () => {
-      window.cancelAnimationFrame(state.frameId);
+      renderController.dispose();
       state.resizeObserver.disconnect();
       disposeObject(state.scene);
       renderer.dispose();
@@ -649,6 +657,7 @@ export default function ScramblePreviewPage({
       -1.2,
       Math.min(0.8, dragState.startRotationX + deltaY * 0.008),
     );
+    state.renderController.requestRender();
   };
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -831,7 +840,10 @@ export default function ScramblePreviewPage({
               type="button"
               onClick={() => {
                 const state = sceneStateRef.current;
-                if (state) resetViewRotation(state.cubeGroup);
+                if (state) {
+                  resetViewRotation(state.cubeGroup);
+                  state.renderController.requestRender();
+                }
               }}
             >
               視点リセット

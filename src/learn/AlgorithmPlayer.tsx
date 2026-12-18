@@ -10,6 +10,7 @@ import {
   type AnimationSpeed,
 } from "../lib/cubeVisuals";
 import { playRandomCubeTurnSound } from "../lib/turnSounds";
+import { createRenderOnDemand, type RenderOnDemandController } from "../lib/renderOnDemand";
 import type {
   CubeCoord,
   CubeFaceName,
@@ -50,9 +51,8 @@ interface SceneState {
   camera: THREE.PerspectiveCamera;
   cubeGroup: THREE.Group;
   cubies: Cubie[];
-  frameId: number;
+  renderController: RenderOnDemandController;
   resizeObserver: ResizeObserver;
-  animationStart: number;
 }
 
 type SpeedOption = AnimationSpeed;
@@ -743,6 +743,7 @@ export default function AlgorithmPlayer({
     state.cubies = createCaseStartState(state.cubeGroup, caseItem, moves, startMode, {
       resetView: false,
     });
+    state.renderController.requestRender();
   }, [caseItem, moves, startMode]);
 
   const resetCameraView = useCallback(() => {
@@ -753,6 +754,7 @@ export default function AlgorithmPlayer({
     }
 
     resetViewRotation(state.cubeGroup);
+    state.renderController.requestRender();
   }, []);
 
   useEffect(() => {
@@ -766,6 +768,7 @@ export default function AlgorithmPlayer({
 
     if (canvas && state) {
       resizeRenderer(state, canvas);
+      state.renderController.requestRender();
     }
 
     return () => {
@@ -822,32 +825,34 @@ export default function AlgorithmPlayer({
     const cubies = createCaseStartState(cubeGroup, caseItem, moves, startMode, {
       resetView: true,
     });
+    const renderController = createRenderOnDemand({
+      draw: (_now, floatY) => {
+        cubeGroup.position.y = floatY;
+        renderer.render(scene, camera);
+      },
+      floatPeriodMs: 950,
+      floatAmplitude: 0.035,
+    });
     const state: SceneState = {
       renderer,
       scene,
       camera,
       cubeGroup,
       cubies,
-      frameId: 0,
-      resizeObserver: new ResizeObserver(() => resizeRenderer(state, canvas)),
-      animationStart: performance.now(),
+      renderController,
+      resizeObserver: new ResizeObserver(() => {
+        resizeRenderer(state, canvas);
+        state.renderController.requestRender();
+      }),
     };
 
     sceneStateRef.current = state;
     resizeRenderer(state, canvas);
     state.resizeObserver.observe(canvas);
-
-    const render = (now: number) => {
-      const elapsed = now - state.animationStart;
-      state.cubeGroup.position.y = Math.sin(elapsed / 950) * 0.035;
-      state.renderer.render(state.scene, state.camera);
-      state.frameId = requestAnimationFrame(render);
-    };
-
-    state.frameId = requestAnimationFrame(render);
+    renderController.requestRender();
 
     return () => {
-      window.cancelAnimationFrame(state.frameId);
+      renderController.dispose();
       state.resizeObserver.disconnect();
       disposeObject(state.scene);
       renderer.dispose();
@@ -903,6 +908,7 @@ export default function AlgorithmPlayer({
 
           const ratio = Math.min(1, (now - start) / duration);
           pivot.rotation[descriptor.axis] = descriptor.angle * easeInOut(ratio);
+          state.renderController.requestRender();
 
           if (ratio < 1) {
             requestAnimationFrame(turn);
@@ -919,6 +925,7 @@ export default function AlgorithmPlayer({
 
       if (animationRun !== animationRunRef.current) {
         state.cubeGroup.remove(pivot);
+        state.renderController.requestRender();
         isAnimatingRef.current = false;
         return false;
       }
@@ -941,6 +948,7 @@ export default function AlgorithmPlayer({
 
       state.cubeGroup.remove(pivot);
       isAnimatingRef.current = false;
+      state.renderController.requestRender();
       return true;
     },
     [speed],
@@ -1093,6 +1101,7 @@ export default function AlgorithmPlayer({
       -1.2,
       Math.min(0.8, dragState.startRotationX + deltaY * 0.008),
     );
+    state.renderController.requestRender();
   };
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {

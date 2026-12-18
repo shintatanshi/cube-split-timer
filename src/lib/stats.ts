@@ -50,6 +50,11 @@ function timedValueFromMs(value: number | null): TimedValue | null {
 }
 
 function calculateSessionAverage(solves: SolveRecord[]): TimedValue | null {
+  if (solves.length > 0 && solves.every((solve) => getSolveValue(solve).isDnf)) {
+    // 全部 DNF の時は「記録なし」ではなく DNF と出す
+    return { value: null, isDnf: true };
+  }
+
   const values = solves
     .map(getSolveValue)
     .filter((value): value is { value: number; isDnf: false } => value.value !== null)
@@ -59,6 +64,10 @@ function calculateSessionAverage(solves: SolveRecord[]): TimedValue | null {
   return average === null ? null : { value: average, isDnf: false };
 }
 
+export function getTrimCount(size: number): number {
+  return Math.ceil(size * 0.05);
+}
+
 function calculateTrimmedAverage(solves: SolveRecord[], size: number): TimedValue | null {
   if (solves.length < size) {
     return null;
@@ -66,8 +75,11 @@ function calculateTrimmedAverage(solves: SolveRecord[], size: number): TimedValu
 
   const latest = solves.slice(0, size).map(getSolveValue);
   const dnfCount = latest.filter((value) => value.isDnf).length;
+  // WCA・cstimer と同じく、速い方と遅い方からそれぞれ 5%（切り上げ）を除く
+  // ao5・ao12 は1件ずつ、ao50 は3件ずつ、ao100 は5件ずつ
+  const trimCount = getTrimCount(size);
 
-  if (dnfCount > 1) {
+  if (dnfCount > trimCount) {
     return { value: null, isDnf: true };
   }
 
@@ -78,7 +90,7 @@ function calculateTrimmedAverage(solves: SolveRecord[], size: number): TimedValu
       value,
     }))
     .sort((a, b) => a.sortValue - b.sortValue || a.index - b.index);
-  const trimmed = sortable.slice(1, -1);
+  const trimmed = sortable.slice(trimCount, sortable.length - trimCount);
 
   if (trimmed.some((entry) => entry.value.value === null)) {
     return { value: null, isDnf: true };

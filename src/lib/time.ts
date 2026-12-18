@@ -17,9 +17,16 @@ export function getSolveValue(solve: SolveRecord): TimedValue {
 
 export function formatTime(ms: number): string {
   const safeMs = Math.max(0, Math.floor(ms));
-  const minutes = Math.floor(safeMs / 60000);
+  const hours = Math.floor(safeMs / 3600000);
+  const minutes = Math.floor((safeMs % 3600000) / 60000);
   const seconds = Math.floor((safeMs % 60000) / 1000);
   const milliseconds = safeMs % 1000;
+
+  if (hours > 0) {
+    return `${hours}:${minutes.toString().padStart(2, "0")}:${seconds
+      .toString()
+      .padStart(2, "0")}.${milliseconds.toString().padStart(3, "0")}`;
+  }
 
   if (minutes > 0) {
     return `${minutes}:${seconds.toString().padStart(2, "0")}.${milliseconds
@@ -37,7 +44,8 @@ export function formatSolveTime(solve: SolveRecord): string {
     return "DNF";
   }
 
-  return formatTime(value.value);
+  // cstimer と同じく、+2 の記録は足した後の時間に「+」を付ける（例: 12.345+）
+  return solve.penalty === "+2" ? `${formatTime(value.value)}+` : formatTime(value.value);
 }
 
 export function formatAverage(value: TimedValue | null): string {

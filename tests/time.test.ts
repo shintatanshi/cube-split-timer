@@ -58,10 +58,10 @@ describe("formatTime", () => {
     expect(formatTime(125040)).toBe("2:05.040");
   });
 
-  it("formats values over 1 hour as total minutes without an hour unit", () => {
-    // 気になる: 1時間(60分)以上でも時(H:)に繰り上げず 60:00.000 のように分表示のままになる
-    expect(formatTime(3600000)).toBe("60:00.000");
-    expect(formatTime(3661234)).toBe("61:01.234");
+  it("switches to h:mm:ss.mmm at 1 hour and above", () => {
+    expect(formatTime(3599999)).toBe("59:59.999");
+    expect(formatTime(3600000)).toBe("1:00:00.000");
+    expect(formatTime(3661234)).toBe("1:01:01.234");
   });
 
   it("clamps negative values to 0.000 and floors fractional milliseconds", () => {
@@ -75,9 +75,9 @@ describe("formatSolveTime", () => {
     expect(formatSolveTime(makeSolve(12345, "none"))).toBe("12.345");
   });
 
-  it("adds 2000ms for +2 without appending a + suffix", () => {
-    // 気になる: +2 ペナルティ時は 2000ms 加算後の時間だけを返し "+" の表記は付かない
-    expect(formatSolveTime(makeSolve(10000, "+2"))).toBe("12.000");
+  it("adds 2000ms for +2 and appends a + suffix like cstimer", () => {
+    expect(formatSolveTime(makeSolve(10000, "+2"))).toBe("12.000+");
+    expect(formatSolveTime(makeSolve(59000, "+2"))).toBe("1:01.000+");
   });
 
   it("returns DNF for a DNF solve", () => {

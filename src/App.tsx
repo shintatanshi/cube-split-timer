@@ -4097,7 +4097,6 @@ const handleTimerPointerCancel = useCallback(
                       <div>
                         <p className="history-time">
                           {formatSolveTime(solve)}
-                          {solve.penalty === "+2" && <span> +2</span>}
                         </p>
                         <p className="history-meta">
                           <span className="mode-badge">{getModeLabel(solve.mode)}</span>

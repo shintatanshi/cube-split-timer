@@ -3,6 +3,7 @@ import {
   calculateCfopPhaseStats,
   calculatePracticeStats,
   calculateStats,
+  getTrimCount,
   getActiveSolves,
 } from "../src/lib/stats";
 import type {
@@ -199,7 +200,7 @@ describe("calculateStats", () => {
     expect(calculateStats(solves).ao5).toEqual({ value: null, isDnf: true });
   });
 
-  it("returns null for average, best, and worst when all active solves are DNF", () => {
+  it("returns DNF for average and null for best and worst when all active solves are DNF", () => {
     const solves = [
       makeNormalSolve("s1", 10000, { penalty: "DNF" }),
       makeNormalSolve("s2", 12000, { penalty: "DNF" }),
@@ -207,8 +208,7 @@ describe("calculateStats", () => {
 
     const stats = calculateStats(solves);
     expect(stats.count).toBe(2);
-    // 気になる: 有効記録が0件（全件DNF）のとき average は DNF ではなく null になる
-    expect(stats.average).toBeNull();
+    expect(stats.average).toEqual({ value: null, isDnf: true });
     expect(stats.best).toBeNull();
     expect(stats.worst).toBeNull();
   });
@@ -295,16 +295,44 @@ describe("calculateStats", () => {
     expect(stats.ao5).toBeNull();
   });
 
-  it("computes ao50 by trimming only 1 best and 1 worst", () => {
-    const solves = Array.from({ length: 50 }, (_, index) =>
-      makeNormalSolve(`s${index + 1}`, index === 49 ? 100000 : (index + 1) * 1000),
-    );
+  it("trims 5% (rounded up) from each end: 1 for ao5/ao12, 3 for ao50, 5 for ao100", () => {
+    expect(getTrimCount(5)).toBe(1);
+    expect(getTrimCount(12)).toBe(1);
+    expect(getTrimCount(50)).toBe(3);
+    expect(getTrimCount(100)).toBe(5);
+  });
+
+  it("computes ao50 by trimming the 3 best and 3 worst", () => {
+    // 新しい順に並ぶ。遅い3件（100秒）と速い3件（1秒）が外れ、残り44件の10秒が平均になる
+    const solves = Array.from({ length: 50 }, (_, index) => {
+      if (index < 3) return makeNormalSolve(`s${index + 1}`, 100000);
+      if (index < 6) return makeNormalSolve(`s${index + 1}`, 1000);
+      return makeNormalSolve(`s${index + 1}`, 10000);
+    });
 
     const stats = calculateStats(solves);
-    // 気になる: calculateTrimmedAverage は ao50/ao100 でも上下5%ではなく最小1件・最大1件のみ除外し、DNFが2件以上で即DNFになる
-    expect(stats.ao50).toEqual({ value: 25500, isDnf: false });
-    expect(stats.average).toEqual({ value: 26500, isDnf: false });
+    expect(stats.ao50).toEqual({ value: 10000, isDnf: false });
     expect(stats.ao100).toBeNull();
+  });
+
+  it("keeps ao50 valid with 3 DNFs and makes it DNF with 4", () => {
+    const withDnfs = (dnfs: number) =>
+      Array.from({ length: 50 }, (_, index) =>
+        makeNormalSolve(`s${index + 1}`, 10000, index < dnfs ? { penalty: "DNF" } : {}),
+      );
+
+    expect(calculateStats(withDnfs(3)).ao50).toEqual({ value: 10000, isDnf: false });
+    expect(calculateStats(withDnfs(4)).ao50).toEqual({ value: null, isDnf: true });
+  });
+
+  it("computes ao100 by trimming the 5 best and 5 worst", () => {
+    const solves = Array.from({ length: 100 }, (_, index) => {
+      if (index < 5) return makeNormalSolve(`s${index + 1}`, 100000);
+      if (index < 10) return makeNormalSolve(`s${index + 1}`, 1000);
+      return makeNormalSolve(`s${index + 1}`, 12000);
+    });
+
+    expect(calculateStats(solves).ao100).toEqual({ value: 12000, isDnf: false });
   });
 });
 

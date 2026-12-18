@@ -593,6 +593,16 @@ function fitCubeToCanvas(state: SceneState, canvas: HTMLCanvasElement) {
     distance = 8.6;
   }
 
+  // fov is vertical. In a portrait canvas the horizontal view gets narrower than intended and the
+  // cube's left/right edges touch or clip, so widen the vertical fov. Fully keeping the horizontal fov
+  // (dividing by aspect) makes the cube too small, so widen by sqrt(aspect) as a middle ground.
+  const aspect = width / height;
+
+  if (aspect < 1) {
+    const halfFovRad = (fov / 2) * (Math.PI / 180);
+    fov = 2 * Math.atan(Math.tan(halfFovRad) / Math.sqrt(aspect)) * (180 / Math.PI);
+  }
+
   state.cubeGroup.scale.setScalar(scale);
   state.camera.fov = fov;
   state.camera.position.set(0.95, 2.15, distance);

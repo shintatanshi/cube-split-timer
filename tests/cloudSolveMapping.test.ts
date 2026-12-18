@@ -168,9 +168,8 @@ describe("cloudSolveMapping", () => {
       expect(restored?.deletedAt).toBe(FIXED_CREATED_AT);
     });
 
-    it("keeps empty crossColor as empty string instead of falling back to white", () => {
-      // 気になる: cross_practice で crossColor が "" だと notes の "Cross color: " から "" が返り、
-      // ?? "white" にフォールバックしない（また id 等に " / " があると split で壊れうる）。
+    it("falls back to white when crossColor is an empty string", () => {
+      // 空の "Cross color: " から読んだ時は white にする（12/18 修正。以前は "" のまま残り、表示が「Cross 」になった）。
       const solve: SolveRecord = {
         ...createSampleSolve("cross_practice", "none"),
         crossColor: "",
@@ -179,7 +178,7 @@ describe("cloudSolveMapping", () => {
       const row = inputToRow(input);
       const restored = solveSessionRowToSolveRecord(row);
 
-      expect(restored).toEqual(solve);
+      expect(restored).toEqual({ ...solve, crossColor: "white" });
     });
   });
 });

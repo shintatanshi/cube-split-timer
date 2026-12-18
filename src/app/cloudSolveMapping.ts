@@ -116,7 +116,7 @@ export function solveSessionRowToSolveRecord(row: SolveSessionRow): SolveRecord 
         ...baseSolve,
         mode: "cross_practice",
         crossTime: getCloudTime(row.cross_ms, totalTime),
-        crossColor: getCloudNoteValue(row.notes, "Cross color") ?? "white",
+        crossColor: getCloudNoteValue(row.notes, "Cross color") || "white",
       };
     case "f2l_practice":
       return {

@@ -31,6 +31,10 @@ function normalize(line) {
   if (text === "") return null;
   if (/^import\s/.test(text) || /^}\s*from\s+["']/.test(text) || /^from\s+["']/.test(text)) return null;
   if (/^export\s+\{/.test(text)) return null;
+  // 複数行の import の1項目（例: "type AuthIdentity," "signInWithEmail,"）は、差分の中で
+  // import { の行と離れて出るので、名前1つだけの行は比べない（関数の引数1つだけの行も
+  // 比べなくなるが、それは型チェックとテストで拾う）
+  if (/^(type\s+)?[A-Za-z_$][\w$]*(\s+as\s+[A-Za-z_$][\w$]*)?,?$/.test(text)) return null;
   text = text.replace(/^export\s+(default\s+)?/, "");
   return text;
 }
@@ -42,6 +46,22 @@ let otherAddedCount = 0;
 let removedElsewhere = [];
 let file = null;
 
+// 複数行に分かれた import（import {\n  a,\n  b,\n} from "x";）の中の行も無視するため、
+// 差分の行ごとに「import の途中か」を覚えておく（- と + で別々に）
+const inImport = { "-": false, "+": false };
+function skipImportLine(sign, body) {
+  const text = body.trim();
+  if (inImport[sign]) {
+    if (/from\s+["'][^"']+["'];?$/.test(text) || /^}\s*from\s/.test(text)) inImport[sign] = false;
+    return true;
+  }
+  if (/^import\s/.test(text) && !/from\s+["'][^"']+["'];?$/.test(text) && !/^import\s+["']/.test(text)) {
+    inImport[sign] = true;
+    return true;
+  }
+  return false;
+}
+
 for (const raw of diff.split("\n")) {
   if (raw.startsWith("+++ ")) {
     file = raw.slice(4).replace(/^b\//, "");
@@ -49,9 +69,12 @@ for (const raw of diff.split("\n")) {
   }
   if (raw.startsWith("--- ") || raw.startsWith("diff ") || raw.startsWith("@@") || raw.startsWith("index ")) {
     if (raw.startsWith("--- ")) file = raw.slice(4).replace(/^a\//, "");
+    inImport["-"] = false;
+    inImport["+"] = false;
     continue;
   }
   if (raw.startsWith("-")) {
+    if (skipImportLine("-", raw.slice(1))) continue;
     const text = normalize(raw.slice(1));
     if (text === null) continue;
     if (file !== source) {
@@ -60,6 +83,7 @@ for (const raw of diff.split("\n")) {
     }
     removed.set(text, (removed.get(text) ?? 0) + 1);
   } else if (raw.startsWith("+")) {
+    if (skipImportLine("+", raw.slice(1))) continue;
     const text = normalize(raw.slice(1));
     if (text === null || file === null) continue;
     if (!file.startsWith("src/")) {

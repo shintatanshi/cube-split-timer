@@ -166,7 +166,7 @@ function applyDescriptorForRecognition(state: CubeState, descriptor: MoveDescrip
   });
 }
 
-function applyAlgorithmForRecognition(state: CubeState, moves: string[]): CubeState {
+export function applyAlgorithmForRecognition(state: CubeState, moves: string[]): CubeState {
   const nextState = cloneCubeState(state);
 
   createViewpointMoveSteps(moves).forEach((step) => {
@@ -178,7 +178,7 @@ function applyAlgorithmForRecognition(state: CubeState, moves: string[]): CubeSt
   return nextState;
 }
 
-function applyInverseAlgorithmForRecognition(state: CubeState, moves: string[]): CubeState {
+export function applyInverseAlgorithmForRecognition(state: CubeState, moves: string[]): CubeState {
   const nextState = cloneCubeState(state);
 
   createInverseViewpointDescriptors(moves).forEach((descriptor) => {
@@ -369,6 +369,67 @@ function buildLastLayerIndex(
   return index;
 }
 
+// Cube rotations (x, y, z) are not turns, so they are left out of the displayed move count (HTM).
+function countTurnMoves(moves: string[]): number {
+  return moves.filter((move) => !/^[xyz]/.test(move)).length;
+}
+
+// The analyzer models centers as fixed (faceColorMap), so an algorithm with cube rotations (x/y/z)
+// or slice/wide moves (M, Uw, ...) leaves every piece turned relative to the centers, and the first
+// two layers look broken. Check the pieces outside the last layer against the fixed centers.
+function areFirstTwoLayersHome(state: CubeState, lastLayerFace: FaceName): boolean {
+  return state.pieces
+    .filter((piece) => !piece.stickers.some((sticker) => sticker.face === lastLayerFace))
+    .every((piece) =>
+      piece.stickers.every((sticker) => sticker.color === state.faceColorMap[sticker.face]),
+    );
+}
+
+// Whole-cube rotations written as turns that really move the pieces. In this engine x/y/z only change
+// the viewpoint for the following moves, so they cannot be used to turn the pieces back.
+const WHOLE_CUBE_ROTATIONS: string[][] = [
+  ["Rw", "L'"],
+  ["Rw'", "L"],
+  ["Rw2", "L2"],
+  ["Uw", "D'"],
+  ["Uw'", "D"],
+  ["Uw2", "D2"],
+  ["Fw", "B'"],
+  ["Fw'", "B"],
+  ["Fw2", "B2"],
+];
+
+// After an algorithm whose moves turn the whole cube relative to the fixed centers (slice or wide
+// moves such as M or Uw), turn the pieces back so the first two layers are home again and the next
+// step (e.g. PLL after OLL) sees the last layer on top.
+function normalizeOrientation(before: CubeState, after: CubeState, lastLayerFace: FaceName): CubeState {
+  if (!areFirstTwoLayersHome(before, lastLayerFace) || areFirstTwoLayersHome(after, lastLayerFace)) {
+    return after;
+  }
+
+  for (const first of WHOLE_CUBE_ROTATIONS) {
+    const turned = applyAlgorithmForRecognition(after, first);
+    if (areFirstTwoLayersHome(turned, lastLayerFace)) {
+      return turned;
+    }
+  }
+
+  for (const first of WHOLE_CUBE_ROTATIONS) {
+    for (const second of WHOLE_CUBE_ROTATIONS) {
+      if (first[0][0] === second[0][0]) {
+        continue;
+      }
+
+      const turned = applyAlgorithmForRecognition(after, [...first, ...second]);
+      if (areFirstTwoLayersHome(turned, lastLayerFace)) {
+        return turned;
+      }
+    }
+  }
+
+  return after;
+}
+
 function createSkipRecognition(
   phase: LastLayerPhase,
   state: CubeState,
@@ -384,7 +445,7 @@ function createSkipRecognition(
     setupAlgorithm,
     algorithm,
     moves,
-    moveCount: moves.length,
+    moveCount: countTurnMoves(moves),
     isSkip: true,
     stateAfter: moves.length > 0 ? applyAlgorithmForRecognition(state, moves) : state,
   };
@@ -395,7 +456,9 @@ function createCaseRecognition(
   state: CubeState,
   setupAlgorithm: string,
   entry: LastLayerIndexEntry,
+  targetFace: TargetFace,
 ): LastLayerRecognition {
+  const lastLayerFace = getLastLayerFace(targetFace);
   const algorithm = joinAlgorithms(setupAlgorithm, entry.algorithm);
   const moves = parseAlgorithm(algorithm).moves;
 
@@ -406,9 +469,9 @@ function createCaseRecognition(
     setupAlgorithm,
     algorithm,
     moves,
-    moveCount: moves.length,
+    moveCount: countTurnMoves(moves),
     isSkip: false,
-    stateAfter: applyAlgorithmForRecognition(state, moves),
+    stateAfter: normalizeOrientation(state, applyAlgorithmForRecognition(state, moves), lastLayerFace),
   };
 }
 
@@ -444,7 +507,7 @@ export function recognizeOll(
     if (entry) {
       return {
         ok: true,
-        recognition: createCaseRecognition("oll", state, setupAlgorithm, entry),
+        recognition: createCaseRecognition("oll", state, setupAlgorithm, entry, targetFace),
       };
     }
   }
@@ -495,7 +558,7 @@ export function recognizePll(
     if (entry) {
       return {
         ok: true,
-        recognition: createCaseRecognition("pll", state, setupAlgorithm, entry),
+        recognition: createCaseRecognition("pll", state, setupAlgorithm, entry, targetFace),
       };
     }
   }

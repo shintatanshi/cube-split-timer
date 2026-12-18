@@ -1305,6 +1305,11 @@ function getAlgorithmMoveCount(algorithm: string): number {
   return parseAlgorithm(algorithm).moves.length;
 }
 
+// For display: cube rotations (x, y, z) are not turns, so they are left out (HTM).
+function getAlgorithmTurnCount(algorithm: string): number {
+  return parseAlgorithm(algorithm).moves.filter((move) => !/^[xyz]/.test(move)).length;
+}
+
 function movesStartWith(moves: string[], prefix: string[]): boolean {
   return (
     prefix.length <= moves.length &&
@@ -3242,7 +3247,7 @@ export default function AnalyzerPage({
         phase: "oll",
         name: caseItem.title,
         algorithm: caseItem.algorithm,
-        moveCount: getAlgorithmMoveCount(caseItem.algorithm),
+        moveCount: getAlgorithmTurnCount(caseItem.algorithm),
         description: caseItem.description,
         learnCaseId: getLearningCaseRouteKey(caseItem),
         tags: caseItem.tags,
@@ -3256,7 +3261,7 @@ export default function AnalyzerPage({
         phase: "pll",
         name: caseItem.title,
         algorithm: caseItem.algorithm,
-        moveCount: getAlgorithmMoveCount(caseItem.algorithm),
+        moveCount: getAlgorithmTurnCount(caseItem.algorithm),
         description: caseItem.description,
         learnCaseId: getLearningCaseRouteKey(caseItem),
         tags: caseItem.tags,
@@ -4668,7 +4673,7 @@ export default function AnalyzerPage({
       status: isAnalyzingBasicF2l
         ? "解析中"
         : basicF2lPlan
-          ? `${basicF2lPlan.steps.length}/4`
+          ? `${4 - basicF2lPlan.unresolvedPairs.length}/4`
           : "未解析",
       path: "/analyzer/f2l",
     },
@@ -4690,7 +4695,7 @@ export default function AnalyzerPage({
       key: "compare",
       label: "比較",
       description: "最短と自分の手順",
-      status: solveInput.trim() ? `${parsedSolve.moves.length}手` : "待機",
+      status: solveInput.trim() ? `${getAlgorithmTurnCount(solveInput)}手` : "待機",
       path: "/analyzer/compare",
     },
   ];
@@ -5799,7 +5804,7 @@ export default function AnalyzerPage({
               </p>
             )}
             <details className="analyzer-library-details">
-              <summary>OLLライブラリ {ollCandidates.length}件</summary>
+              <summary>OLLの手順の例 {ollCandidates.length}件（全部は「学ぶ」）</summary>
               <div className="analyzer-candidate-grid">
                 {ollCandidates.length === 0 ? (
                   <p className="analyzer-muted">
@@ -5813,7 +5818,7 @@ export default function AnalyzerPage({
                       <code>{candidate.algorithm}</code>
                       <p>{candidate.description}</p>
                       <div className="analyzer-f2l-tags">
-                        <span>{candidate.moveCount ?? getAlgorithmMoveCount(candidate.algorithm)}手</span>
+                        <span>{candidate.moveCount ?? getAlgorithmTurnCount(candidate.algorithm)}手</span>
                         {(candidate.tags ?? []).slice(0, 3).map((tag) => (
                           <span key={`${candidate.id}-${tag}`}>{tag}</span>
                         ))}
@@ -5890,7 +5895,7 @@ export default function AnalyzerPage({
               </p>
             )}
             <details className="analyzer-library-details">
-              <summary>PLLライブラリ {pllCandidates.length}件</summary>
+              <summary>PLLの手順の例 {pllCandidates.length}件（全部は「学ぶ」）</summary>
               <div className="analyzer-candidate-grid">
                 {pllCandidates.length === 0 ? (
                   <p className="analyzer-muted">
@@ -5904,7 +5909,7 @@ export default function AnalyzerPage({
                       <code>{candidate.algorithm}</code>
                       <p>{candidate.description}</p>
                       <div className="analyzer-f2l-tags">
-                        <span>{candidate.moveCount ?? getAlgorithmMoveCount(candidate.algorithm)}手</span>
+                        <span>{candidate.moveCount ?? getAlgorithmTurnCount(candidate.algorithm)}手</span>
                         {(candidate.tags ?? []).slice(0, 3).map((tag) => (
                           <span key={`${candidate.id}-${tag}`}>{tag}</span>
                         ))}

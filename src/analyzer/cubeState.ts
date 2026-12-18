@@ -713,6 +713,111 @@ export function cubeStateToStickerColorGrid(state: CubeState): CubeStickerColorG
   return grid;
 }
 
+function permutationParity(order: number[]): number {
+  const seen = new Array<boolean>(order.length).fill(false);
+  let parity = 0;
+
+  for (let start = 0; start < order.length; start += 1) {
+    if (seen[start]) {
+      continue;
+    }
+
+    let length = 0;
+    for (let index = start; !seen[index]; index = order[index]) {
+      seen[index] = true;
+      length += 1;
+    }
+    parity += length - 1;
+  }
+
+  return parity % 2;
+}
+
+function crossVec(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+function dotVec(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+// A painted cube can have the right colors and pieces but still be impossible to reach by turning
+// (one flipped edge, one twisted corner, or just two pieces swapped). Check the three rules.
+function getSolvabilityErrors(
+  pieces: CubePiece[],
+  faceColorMap: Record<FaceName, CubeColorName>,
+): string[] {
+  const homeFaceByColor = new Map<CubeColorName, FaceName>(
+    (Object.entries(faceColorMap) as Array<[FaceName, CubeColorName]>).map(([face, color]) => [color, face]),
+  );
+  const isUd = (face: FaceName) => face === "U" || face === "D";
+  const isFb = (face: FaceName) => face === "F" || face === "B";
+  const homeCoord = (piece: CubePiece): Vec3 =>
+    piece.stickers.reduce<Vec3>(
+      (sum, sticker) => {
+        const vector = FACE_VECTORS[homeFaceByColor.get(sticker.color) as FaceName];
+        return [sum[0] + vector[0], sum[1] + vector[1], sum[2] + vector[2]];
+      },
+      [0, 0, 0],
+    );
+  const errors: string[] = [];
+  const parities: number[] = [];
+
+  (["edge", "corner"] as PieceKind[]).forEach((kind) => {
+    const group = pieces.filter((piece) => piece.kind === kind);
+    const slots = group.map((piece) => vectorKey(piece.coord));
+    parities.push(permutationParity(group.map((piece) => slots.indexOf(vectorKey(homeCoord(piece))))));
+  });
+
+  const flips = pieces
+    .filter((piece) => piece.kind === "edge")
+    .reduce((sum, piece) => {
+      const homeFaces = piece.stickers.map((sticker) => homeFaceByColor.get(sticker.color) as FaceName);
+      const refIndex = homeFaces.some(isUd) ? homeFaces.findIndex(isUd) : homeFaces.findIndex(isFb);
+      const positionFaces = piece.stickers.map((sticker) => sticker.face);
+      const refPositionFace = positionFaces.some(isUd)
+        ? positionFaces.find(isUd)
+        : positionFaces.find(isFb);
+      return sum + (piece.stickers[refIndex]?.face === refPositionFace ? 0 : 1);
+    }, 0);
+
+  const twist = pieces
+    .filter((piece) => piece.kind === "corner")
+    .reduce((sum, piece) => {
+      const refSticker = piece.stickers.find((sticker) =>
+        isUd(homeFaceByColor.get(sticker.color) as FaceName),
+      );
+      const udFace = piece.stickers.map((sticker) => sticker.face).find(isUd);
+
+      if (!refSticker || !udFace || refSticker.face === udFace) {
+        return sum;
+      }
+
+      const next = piece.stickers
+        .map((sticker) => sticker.face)
+        .find(
+          (face) =>
+            face !== udFace &&
+            dotVec(crossVec(FACE_VECTORS[udFace], FACE_VECTORS[face]), piece.coord) > 0,
+        );
+      return sum + (refSticker.face === next ? 1 : 2);
+    }, 0);
+
+  if (flips % 2 !== 0) {
+    errors.push("エッジが1つだけ裏返しになっています。実際のキューブではできない形なので、塗りまちがいがないか確かめてください。");
+  }
+
+  if (twist % 3 !== 0) {
+    errors.push("コーナーが1つだけねじれています。実際のキューブではできない形なので、塗りまちがいがないか確かめてください。");
+  }
+
+  if (parities[0] !== parities[1]) {
+    errors.push("2つのピースだけが入れ替わっています。実際のキューブではできない形なので、塗りまちがいがないか確かめてください。");
+  }
+
+  return errors;
+}
+
 export function createCubeStateFromStickerColors(
   stickerColors: CubeStickerColorGrid,
   faceColorMap: Record<FaceName, CubeColorName>,
@@ -804,6 +909,10 @@ export function createCubeStateFromStickerColors(
 
   if (pieces.length !== 20) {
     errors.push(`認識できたピースが${pieces.length}個です。20個になるようにしてください。`);
+  }
+
+  if (errors.length === 0) {
+    errors.push(...getSolvabilityErrors(pieces, faceColorMap));
   }
 
   return {
